@@ -1,0 +1,12 @@
+{
+  "id": 1042,
+  "title": "Block release of sales orders over the credit limit",
+  "author": "Alex Developer",
+  "authorEmail": "",
+  "reviewers": [ "Sam Reviewer", "Kim Lead" ],
+  "source": "feature/1042-credit-limit-check",
+  "target": "main",
+  "url": "https://dev.azure.com/<organization>/<project>/_git/<repository>/pullrequest/1042",
+  "commit": "3f9c2a1d7be04c5e8a6d2f10c9b7e4a1d3f5b8c2",
+  "run": "20261221.1"
+}

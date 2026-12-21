@@ -1,0 +1,11 @@
+# Local report previews and test output
+out/
+report/
+*.log
+# Claude Code / editor state
+.claude/
+.vscode/
+.idea/
+# OS files
+Thumbs.db
+.DS_Store

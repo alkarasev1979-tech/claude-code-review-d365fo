@@ -1,0 +1,120 @@
+# TEMPLATE - not a pipeline on its own.
+# A small pipeline file in your D365 repository extends it (see examples/azure-pipelines-claude-review.yml) and
+# is used as a Build validation policy on your PR target branch. That file must declare this repository with the
+# alias "tools" and pass the parameters below.
+#
+# Produces a PDF report (and the same report as HTML) attached to the pipeline run.
+# Posts NO comments to the pull request and makes NO commits.
+parameters:
+# ---- agent --------------------------------------------------------------------------------------------------
+- name: pool                 # self-hosted agent pool of your D365 build VM
+  type: string
+- name: agentName            # optional: pin the job to one agent of that pool
+  type: string
+  default: ''
+- name: variableGroup        # holds CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY (secret)
+  type: string
+  default: claude-review
+# ---- your X++ code ------------------------------------------------------------------------------------------
+- name: packageName          # package (module) that is reviewed, e.g. ContosoExt
+  type: string
+- name: modelName            # model inside that package; empty = same as packageName
+  type: string
+  default: ''
+- name: metadataFolder       # repository folder that contains the packages
+  type: string
+  default: Metadata
+- name: objectPrefix         # naming prefix of new objects (used in the review instructions)
+  type: string
+  default: ''
+- name: labelFileId          # label file of the model (used in the review instructions)
+  type: string
+  default: ''
+# ---- paths on the build VM ----------------------------------------------------------------------------------
+- name: packagesDir
+  type: string
+  default: K:\AosService\PackagesLocalDirectory
+- name: workDir              # review workspace: PR checkout, compile output, report (needs a few GB)
+  type: string
+  default: C:\claude-review
+- name: claudePath           # Claude Code installed where the agent account can run it
+  type: string
+  default: C:\tools\npm\claude.cmd
+- name: mcpServerDir         # d365fo-mcp server with its metadata index
+  type: string
+  default: C:\tools\d365fo-mcp-server
+- name: mcpConfig            # empty = <mcpServerDir>\config\d365fo-mcp.json
+  type: string
+  default: ''
+# ---- limits -------------------------------------------------------------------------------------------------
+- name: maxTurns
+  type: number
+  default: 80
+- name: compileTimeoutMinutes
+  type: number
+  default: 60
+- name: jobTimeoutMinutes
+  type: number
+  default: 180
+
+jobs:
+- job: review
+  displayName: Claude code review
+  timeoutInMinutes: ${{ parameters.jobTimeoutMinutes }}
+  pool:
+    name: ${{ parameters.pool }}
+    ${{ if ne(parameters.agentName, '') }}:
+      demands: Agent.Name -equals ${{ parameters.agentName }}
+  variables:
+  - group: ${{ parameters.variableGroup }}
+  - name: Tools
+    value: $(Pipeline.Workspace)\tools\scripts
+  - name: ReviewArgs
+    value: >-
+      -PackageName '${{ parameters.packageName }}' -ModelName '${{ parameters.modelName }}'
+      -MetadataFolder '${{ parameters.metadataFolder }}' -ObjectPrefix '${{ parameters.objectPrefix }}'
+      -LabelFileId '${{ parameters.labelFileId }}' -PackagesDir '${{ parameters.packagesDir }}'
+      -WorkDir '${{ parameters.workDir }}' -ClaudePath '${{ parameters.claudePath }}'
+      -McpServerDir '${{ parameters.mcpServerDir }}' -McpConfig '${{ parameters.mcpConfig }}'
+      -MaxTurns ${{ parameters.maxTurns }}
+  steps:
+  - checkout: tools                       # only this small repository; the PR itself is fetched by the Fetch step
+    path: tools
+    fetchDepth: 1
+
+  - powershell: '& "$(Tools)\run-review.ps1" -Step Fetch $(ReviewArgs)'
+    displayName: Fetch the pull request
+    env:
+      SYSTEM_ACCESSTOKEN: $(System.AccessToken)    # read-only: clone, PR description, linked work items
+
+  - powershell: '& "$(Tools)\run-review.ps1" -Step Refs $(ReviewArgs)'
+    displayName: Prepare reference packages
+
+  - powershell: '& "$(Tools)\run-review.ps1" -Step Compile $(ReviewArgs)'
+    displayName: Compile the package (xppc)
+    timeoutInMinutes: ${{ parameters.compileTimeoutMinutes }}
+
+  - powershell: '& "$(Tools)\run-review.ps1" -Step BP $(ReviewArgs)'
+    displayName: Best-practice check (changed objects)
+    timeoutInMinutes: 30
+
+  - powershell: '& "$(Tools)\run-review.ps1" -Step Claude $(ReviewArgs)'
+    displayName: Claude review
+    timeoutInMinutes: 30
+    env:
+      CLAUDE_CODE_OAUTH_TOKEN: $(CLAUDE_CODE_OAUTH_TOKEN)   # set one of the two in the variable group
+      ANTHROPIC_API_KEY: $(ANTHROPIC_API_KEY)
+      CLAUDE_CONFIG_DIR: ${{ parameters.workDir }}\.claude
+
+  - powershell: '& "$(Tools)\build-report.ps1" -ReviewFile "${{ parameters.workDir }}\out\review.txt" -OutDir "${{ parameters.workDir }}\out"'
+    displayName: Build PDF report
+    condition: always()
+    env:
+      SYSTEM_ACCESSTOKEN: $(System.AccessToken)    # read-only: PR title, author, reviewers
+
+  - task: PublishPipelineArtifact@1
+    displayName: Attach report to the run
+    condition: always()
+    inputs:
+      targetPath: ${{ parameters.workDir }}\out\report
+      artifact: code-review-PR$(System.PullRequest.PullRequestId)-$(System.JobAttempt)

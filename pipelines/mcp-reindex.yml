@@ -1,0 +1,40 @@
+# TEMPLATE - not a pipeline on its own.
+# Rebuilds the d365fo-mcp metadata index on the build VM, so the review looks up the standard and ISV code that is
+# actually deployed. Extend it from a scheduled pipeline that runs after your daily build
+# (see examples/azure-pipelines-mcp-reindex.yml). Use the same agent as the reviews, so the two never overlap.
+parameters:
+- name: pool
+  type: string
+- name: agentName
+  type: string
+  default: ''
+- name: mcpServerDir
+  type: string
+  default: C:\tools\d365fo-mcp-server
+- name: timeoutMinutes
+  type: number
+  default: 90
+
+jobs:
+- job: reindex
+  displayName: Rebuild d365fo-mcp index
+  timeoutInMinutes: ${{ parameters.timeoutMinutes }}
+  pool:
+    name: ${{ parameters.pool }}
+    ${{ if ne(parameters.agentName, '') }}:
+      demands: Agent.Name -equals ${{ parameters.agentName }}
+  steps:
+  - checkout: none
+
+  - powershell: |
+      # The agent often runs as SYSTEM, whose PATH may not contain Node.js: find node.exe explicitly.
+      $node = @("$env:ProgramFiles\nodejs\node.exe", "${env:ProgramFiles(x86)}\nodejs\node.exe") |
+              Where-Object { Test-Path $_ } | Select-Object -First 1
+      if (-not $node) { Write-Host "##vso[task.logissue type=error]node.exe not found (Node.js 24 or later is required)"; exit 1 }
+      $env:Path = (Split-Path $node) + ';' + $env:Path
+      Write-Host "Using $node ($(& $node --version))"
+      Set-Location '${{ parameters.mcpServerDir }}'
+      & $node .\dist\cli\index.js index -y
+      if ($LASTEXITCODE) { Write-Host "##vso[task.logissue type=error]index rebuild failed ($LASTEXITCODE)"; exit 1 }
+      Get-ChildItem .\data -Filter *.db | Select-Object Name, Length, LastWriteTime
+    displayName: Rebuild d365fo-mcp index

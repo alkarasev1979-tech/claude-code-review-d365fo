@@ -1,0 +1,32 @@
+# Put this file in the root of YOUR D365 repository (the one that receives the pull requests) and create a
+# pipeline from it. Then add that pipeline as a Build validation policy on the PR target branch.
+# Azure Repos ignores the "pr:" trigger; the branch policy starts the review when a PR is created or updated.
+trigger: none
+
+resources:
+  repositories:
+  - repository: tools                      # the alias the template expects
+    type: git                              # this repository imported into Azure Repos
+    name: MyProject/claude-code-review-d365fo
+    ref: refs/heads/main
+  # To use it straight from GitHub instead, create a GitHub service connection and use:
+  # - repository: tools
+  #   type: github
+  #   endpoint: my-github-connection
+  #   name: alkarasev1979-tech/Claude-code-review-d365fo
+  #   ref: refs/heads/main
+
+extends:
+  template: pipelines/claude-review.yml@tools
+  parameters:
+    pool: D365 Build                       # agent pool of your build VM
+    agentName: BUILD-VM-01                 # optional: one agent of that pool
+    packageName: ContosoExt                # package (module) to review
+    modelName: ContosoExt                  # optional: model in that package (default = packageName)
+    objectPrefix: Cto                      # optional: prefix of new objects
+    labelFileId: ContosoExt                # optional: label file of the model
+    # Paths on the build VM - remove a line to use the default
+    packagesDir: K:\AosService\PackagesLocalDirectory
+    workDir: C:\claude-review
+    claudePath: C:\tools\npm\claude.cmd
+    mcpServerDir: C:\tools\d365fo-mcp-server

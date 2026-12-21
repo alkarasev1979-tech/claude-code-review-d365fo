@@ -1,0 +1,25 @@
+# Scheduled pipeline that rebuilds the d365fo-mcp metadata index after your daily build.
+# Put it in any repository of your project (for example next to azure-pipelines-claude-review.yml) and create a
+# pipeline from it. The schedule is in UTC: set it about 30 minutes after the daily build usually finishes.
+trigger: none
+
+schedules:
+- cron: "0 6 * * 1-5"                      # UTC, Monday to Friday
+  displayName: Daily d365fo-mcp re-index
+  branches:
+    include: [ main ]                      # the branch of THIS repository that holds this file
+  always: true                             # run even when nothing changed in this repository
+
+resources:
+  repositories:
+  - repository: tools
+    type: git
+    name: MyProject/claude-code-review-d365fo
+    ref: refs/heads/main
+
+extends:
+  template: pipelines/mcp-reindex.yml@tools
+  parameters:
+    pool: D365 Build
+    agentName: BUILD-VM-01
+    mcpServerDir: C:\tools\d365fo-mcp-server
